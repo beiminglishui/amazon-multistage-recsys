@@ -93,6 +93,7 @@ def fit_sas(data, mask, c: dict, path) -> SASRec:
     ts = data.t[order]
     rng = np.random.default_rng(c["seed"])
     opt = torch.optim.Adam(model.parameters(), lr=0.002)
+    touched = np.zeros(data.n, dtype=bool)
     history = []
     for epoch in range(c["epochs"]):
         losses = []
@@ -117,6 +118,9 @@ def fit_sas(data, mask, c: dict, path) -> SASRec:
                 neg.append(j)
             if not seqs:
                 continue
+            touched[pos + neg] = True
+            for seq in seqs:
+                touched[list(seq[-c["length"] :])] = True
             h = model.encode(seqs)
             a, b = [(h * model.emb(torch.tensor(x, device=h.device))).sum(1) for x in (pos, neg)]
             loss = {
@@ -134,5 +138,6 @@ def fit_sas(data, mask, c: dict, path) -> SASRec:
     from .common import dump
 
     dump(path.with_suffix(".json"), history)
+    model.known.copy_(torch.as_tensor(touched, device=c["device"]))
     torch.save(model.state_dict(), path)
     return model

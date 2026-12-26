@@ -123,7 +123,7 @@ class DIN(nn.Module):
 
     def represent(self, ids):
         x = self.item(ids * self.seen[ids])
-        codes = self.codes[ids]
+        codes = self.codes[ids if self.cfg["content"] == "all" else ids * self.seen[ids]]
         for j, emb in enumerate(self.attr):
             x = x + emb(codes[..., j])
         return x

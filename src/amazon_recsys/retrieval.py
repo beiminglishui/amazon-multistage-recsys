@@ -125,6 +125,7 @@ class Retriever:
             log, "vector_load" if (path / "vectors.npy").exists() else "encode", c["device"]
         ):
             self.vec = vectors(self.meta, c, path)
+        self.eligible = int(self.sas.known.sum().item())
         self.text = TextIndex(self.vec, self.allowed, c, path, log)
         log["indexed"] = len(self.text.ids)
         if controls:
@@ -132,7 +133,7 @@ class Retriever:
         log["bytes"] = {p.name: p.stat().st_size for p in path.iterdir() if p.is_file()}
         dump(path / "build.json", log)
 
-    def batch(self, qs: list[Request], deep=False):
+    def batch(self, qs: list[Request], deep=False, controls=True):
         c = self.c
         blocked = [q.block(c["filter"]) for q in qs]
         depth = {**c["depths"], "p3": 300, "cf": 300, "pop": 300}
@@ -143,10 +144,12 @@ class Retriever:
             sas = self.sas.search([q.hist for q in qs], depth["sas"], blocked)
         for q, skip, seq in zip(qs, blocked, sas):
             ms = {"sas": clock["sas"] / len(qs)}
-            scans = {"sas": len(self.pop)}
+            scans = {"sas": self.eligible}
             weights = decay(q.times, q.t, c["half_life_days"])
             out = {"sas": seq}
             for name, m in self.matrices.items():
+                if not controls and name in ("cf", "p3"):
+                    continue
                 with timer(ms, name):
                     scores, scans[name] = aggregate(m, q.hist, weights)
                     out[name] = ordered(scores, depth[name], skip)
@@ -157,7 +160,7 @@ class Retriever:
                 out["category"], fallback, scans["category"] = self.category.query(
                     q.hist, weights, depth["category"], skip
                 )
-            if "cf" in self.matrices:
+            if controls and "cf" in self.matrices:
                 with timer(ms, "pop"):
                     pool = dict(islice(self.pop.items(), depth["pop"] + len(skip)))
                     scans["pop"] = len(pool)

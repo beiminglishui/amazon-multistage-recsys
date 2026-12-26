@@ -95,6 +95,20 @@ def train(d, c, out):
                     keep = top(g.ids, a, 100)
                     short = g.take(keep, [a])
                     stack.append(short.take(np.arange(len(keep)), [din.score(short)]))
+        dump(
+            folder / "requests.json",
+            [
+                dict(
+                    rid=g.q.rid,
+                    user=g.q.user,
+                    target=g.q.y,
+                    timestamp=g.q.t,
+                    history=g.q.hist,
+                    times=g.q.times,
+                )
+                for g in current
+            ],
+        )
         save_groups(folder / "raw.npz", current)
         if stack:
             save_groups(folder / "fine.npz", stack)
