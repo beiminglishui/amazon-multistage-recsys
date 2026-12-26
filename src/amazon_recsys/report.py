@@ -198,8 +198,21 @@ def render(out):
     plt.plot(*zip(*front), color="#15746b", label="Pareto frontier")
     plt.legend()
     plt.plot([p["categories"] + p["brands"] for p in points], [p["ndcg"] for p in points], "o")
+    annotations = {}
     for p in points:
-        plt.annotate(str(p["lam"]), (p["categories"] + p["brands"], p["ndcg"]))
+        annotations.setdefault((p["coverage"], p["ndcg"]), []).append(str(p["lam"]))
+    midpoint = sum(plt.xlim()) / 2
+    for point, labels in annotations.items():
+        right = point[0] > midpoint
+        plt.annotate(
+            "λ = " + ", ".join(labels),
+            point,
+            xytext=(-6 if right else 6, 5),
+            textcoords="offset points",
+            ha="right" if right else "left",
+            fontsize=8,
+        )
+    plt.margins(y=0.12)
     plt.xlabel("categories + brands")
     plt.ylabel("NDCG@20")
     figure("validation_tradeoff")

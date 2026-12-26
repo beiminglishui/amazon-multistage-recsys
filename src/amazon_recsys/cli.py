@@ -34,6 +34,8 @@ def execute(action, root, out, c, synthetic=False):
         return render(out)
     out.mkdir(exist_ok=True, parents=True)
     if action == "demo" and not (out / "manifest.json").exists():
+        if root.exists() and any(root.iterdir()):
+            raise ValueError("demo input directory already contains files; choose a new --out")
         generate(root)
     if c["content"] not in ("train", "all") or c["ann"] not in ("flat", "hnsw"):
         raise ValueError("unknown index protocol")
@@ -71,6 +73,8 @@ def execute(action, root, out, c, synthetic=False):
             )
         },
     )
+    if c["encoder"] != "hash" and action != "audit":
+        info["deps"].update({k: version(k) for k in ("sentence-transformers", "transformers")})
     manifest = out / "manifest.json"
     if manifest.exists():
         old = read(manifest)
