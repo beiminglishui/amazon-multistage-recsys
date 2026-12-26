@@ -2,24 +2,18 @@
 
 [![CPU tests](https://github.com/beiminglishui/amazon-multistage-recsys/actions/workflows/ci.yml/badge.svg)](https://github.com/beiminglishui/amazon-multistage-recsys/actions/workflows/ci.yml)
 
-面向 Amazon Reviews 2023 的下一条评论商品预测。交互稀疏时，协同关系容易遗漏低频商品。这个项目用六种信号找回候选，再逐请求追踪三个问题。
+根据用户的历史评论，预测下一条评论对应的商品。项目在 Amazon Reviews 2023 上逐请求跟踪目标商品能否被召回、在哪一层被筛掉，以及重排如何改变最终列表。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/recommendation-dark.png">
+  <img src="docs/figures/recommendation.png" alt="六路召回通过加权 RRF 合并。主链路由 LightGBM 从 300 件中选 100 件，用 DIN 兴趣分和排序特征训练的 LambdaRank 排至前 50，再按类目和品牌覆盖贪心重排选 20 件。" width="900">
+</picture>
 
 - **召回补到了什么**　区分低频商品的独有命中、移除通道的净变化，以及全目录内容可见性带来的差异。
 - **减少精排计算损失了什么**　从同一批 300 件商品出发，比较直接精排、粗排至 100 或 50 件。单独统计原本能进前 20 却被粗排删除的目标。
 - **列表能否更丰富**　在验证集限定 NDCG 相对损失，从同一批精排前 50 中选 20 件，奖励新增类目和品牌。
 
 **实验状态**　CPU 合成数据已完成真实训练、全链路测试和性能采样。提供官方数据入口、时间回放和消融配置。Amazon 全量效果、真实语义模型收益、全量资源与 GPU 性能均待验证。仓库不包含数据与权重。
-
-```mermaid
-flowchart LR
-    H[用户历史与可见内容] --> R[六路检索]
-    R --> F[加权 RRF 前 300]
-    F --> L[LightGBM 粗排前 100]
-    L --> D[DIN 兴趣分]
-    D --> T[LambdaRank 前 50]
-    T --> G[次模贪心前 20]
-    T --> B[原始前 20 对照]
-```
 
 ## 离线复现
 
@@ -35,35 +29,29 @@ amazon-rec demo --out runs/demo
 
 ## 六路召回与长尾归因
 
-```mermaid
-flowchart TB
-    X[可见行为] --> A[ItemCF + IUF]
-    X --> B[Swing 用户对]
-    X --> C[RP3β 图传播]
-    X --> D[SASRec 下一项]
-    M[标题与历史] --> E[文本编码 + FAISS]
-    X --> G[偏好类目内近期热门]
-    A & B & C & D & E & G --> U[路内去重、过滤与截断]
-    U --> W[加权倒数排名融合]
-    W --> P[保留来源、排名和原始分]
-```
+各路分别去重、过滤和截断。融合后为每件候选保留通道来源、路内排名和原始分数，供后续排序与删路分析使用。
 
 ItemCF 降低高活跃用户的影响，Swing 惩罚行为重叠过多的用户对，RP3β 在二部图上抑制热门偏置。SASRec 用因果注意力刻画顺序，内容近邻为缺少共现的商品提供入口，类目热门负责按偏好补充候选。独立的全局热门榜只看训练频次。
 
-加权 RRF 累加每个出现通道的 `w / (k + rank)`。验证集选择权重与最强单路。对训练次数为 0、1–9、10–500、超过 500 的商品分别计分。文本独有份额以**训练不足 10 次且融合命中的请求**为分母，再检查是否仅文本命中。移除文本重新融合可以观察替代效应。
+加权 RRF 累加每个命中通道的 `w / (k + rank)`，在验证集选择权重与最强单路。按商品训练交互次数分为 0、1–9、10–500 和超过 500 次四档，前两档合为低频商品。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/text-recall-dark.png">
+  <img src="docs/figures/text-recall.png" alt="六路各自产生有序候选，再按路内排名做加权 RRF。图中低频目标 y 只由文本近邻找到，只有它进入融合前 300 时才算文本独有命中。另以相同请求删去文本通道后重新融合，统计命中净变化。" width="900">
+</picture>
+
+**文本独有份额**的分母是低频目标进入融合前 300 的请求数，分子是其中仅文本通道找到目标的请求数。**删路对照**固定其他通道权重，移除文本后重新融合。其他候选有机会补位，因此还要统计新增和丢失的命中。
 
 ## 排序训练与时间隔离
 
-```mermaid
-flowchart LR
-    W0[W0 行为预热] --> W1[W1 自然候选与标签]
-    W1 --> M[训练粗排和 DIN]
-    A[W0 到 W1 行为] --> W2[W2 召回与特征]
-    M --> O[W2 样本外分数]
-    W2 --> O
-    O --> Z[合并后续前向窗口]
-    Z --> L[按请求训练 LambdaRank]
-```
+粗排和 DIN 每次只在更早的窗口训练。下图展示训练分区内的[时间前向堆叠](docs/temporal_oof.md)，蓝色为交给 LambdaRank 的折外样本。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/forward-scoring-dark.png">
+  <img src="docs/figures/forward-scoring.png" alt="W0 预热。W1 生成训练请求，W2 由 W1 的请求训练粗排和 DIN 后打分，W3 使用 W1 至 W2 训练后打分。按请求合并折外样本训练 LambdaRank。" width="900">
+</picture>
+
+W0 只预热行为，W1 开始收集自然召回的候选和标签。给 W2 打分时，粗排和 DIN 只用 W1 的训练请求。到 W3 时，训练范围扩展到 W1 和 W2。
 
 粗排只用召回、热度、偏好和属性特征。DIN 对每件候选激活历史行为，复用历史编码。LambdaRank 以单次请求为组，读取粗排与 DIN 的折外分数。固定候选后单独比较有无 DIN。重排将精排分经 sigmoid 映射后与首次覆盖奖励相加，比较标准贪心、Lazy Greedy、MMR 和原序。
 
