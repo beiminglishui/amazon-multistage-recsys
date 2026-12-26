@@ -8,6 +8,6 @@
  "encoder":"hash","fields":["title"],"ann":"hnsw","M":16,"ef_build":80,"ef_search":100,
  "dim":16,"heads":2,"layers":1,"length":25,"epochs":1,"loss":"bce","item_block":128,
  "softmax":false,"trees":25,"early_stop":5,"truncation":20,
- "grid":[0,0.01,0.05,0.2,0.5],"max_loss":0.05,"bootstrap":200,
+ "probe":0.05,"grid":[0,0.01,0.05,0.2,0.5],"max_loss":0.05,"bootstrap":200,
  "warmup":2,"bench":12,"deep":600,"budget":300
 }

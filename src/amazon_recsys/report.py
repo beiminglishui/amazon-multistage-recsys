@@ -150,11 +150,54 @@ def render(out):
             ]
         ],
     )
+    table("retention", [dict(stage=k, **v["all"]) for k, v in data["funnel"].items()])
+    table(
+        "contrast_ci",
+        [
+            dict(contrast=k, delta=v, low=lo, high=hi)
+            for k, v, lo, hi in zip(
+                data["bootstrap"]["columns"],
+                data["bootstrap"]["All"]["estimate"],
+                *data["bootstrap"]["All"]["ci95"],
+            )
+        ],
+    )
+    table(
+        "build",
+        [
+            dict(snapshot=p.parent.name, stage=key, ms=t)
+            for p in sorted(out.glob("*/build.json"))
+            for key, t in json.loads(p.read_text(encoding="utf8")).items()
+            if key.endswith(("_load", "_train", "_build")) or key in ("encode", "category")
+        ],
+    )
+    lines.extend(
+        [
+            f"验证集选择的单路为 {choice['best']}，重排 λ 为 {choice['lam']}。粗排删除了 {data['direct_deleted']} 个直接精排可进前 20 的目标。候选压缩率为 {data['compression']:.2%}。",
+            "",
+        ]
+    )
     table("diversity", [dict(method=k, **v) for k, v in data["diversity"].items()])
     heat("transitions", data["transition"]["matrix"], ["1-3", "4-10", "11-20", "21-50", "miss"])
     points = choice["curve"]
+    for p in points:
+        p["coverage"] = p["categories"] + p["brands"]
+    front = sorted(
+        {
+            (p["coverage"], p["ndcg"])
+            for p in points
+            if not any(
+                q["coverage"] >= p["coverage"]
+                and q["ndcg"] >= p["ndcg"]
+                and (q["coverage"] > p["coverage"] or q["ndcg"] > p["ndcg"])
+                for q in points
+            )
+        }
+    )
     table("validation_curve", points)
-    plt.plot([p["categories"] + p["brands"] for p in points], [p["ndcg"] for p in points], "o-")
+    plt.plot(*zip(*front), color="#15746b", label="Pareto frontier")
+    plt.legend()
+    plt.plot([p["categories"] + p["brands"] for p in points], [p["ndcg"] for p in points], "o")
     for p in points:
         plt.annotate(str(p["lam"]), (p["categories"] + p["brands"], p["ndcg"]))
     plt.xlabel("categories + brands")
@@ -204,7 +247,7 @@ def render(out):
         with np.load(file) as z:
             describe(file.parent.name, z["x"][:, -1])
     for name in ("validation", "requests"):
-        # Bounded deterministic reservoir of request-level means.
+        # Bounded deterministic reservoir of requests.
         reservoir = []
         rng = np.random.default_rng(1)
         with gzip.open(out / (name + ".jsonl.gz"), "rt", encoding="utf8") as f:

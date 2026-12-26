@@ -57,7 +57,7 @@ class Categories:
                     fallback.append(i)
                 if len(out) >= k:
                     break
-        return out, fallback, n
+        return out, fallback, n, len(scores) + len(fallback)
 
 
 def fuse(routes: dict, weights: dict, k=60, limit=300, normalized=False) -> dict:
@@ -122,12 +122,17 @@ class Retriever:
         with timer(log, "sas_load" if (path / "sas.pt").exists() else "sas_train", c["device"]):
             self.sas = fit_sas(d, mask, c, path / "sas.pt")
         with timer(
-            log, "vector_load" if (path / "vectors.npy").exists() else "encode", c["device"]
+            log,
+            "vector_load"
+            if ((path.parent if c["content"] == "all" else path) / "vectors.npy").exists()
+            else "encode",
+            c["device"],
         ):
-            self.vec = vectors(self.meta, c, path)
+            self.vec = vectors(self.meta, c, path.parent if c["content"] == "all" else path)
         self.eligible = int(self.sas.known.sum().item())
         self.text = TextIndex(self.vec, self.allowed, c, path, log)
         log["indexed"] = len(self.text.ids)
+        log["vector_bytes"] = self.vec.nbytes
         if controls:
             log["ann_recall10"] = self.text.compare()
         log["bytes"] = {p.name: p.stat().st_size for p in path.iterdir() if p.is_file()}
@@ -145,6 +150,7 @@ class Retriever:
         for q, skip, seq in zip(qs, blocked, sas):
             ms = {"sas": clock["sas"] / len(qs)}
             scans = {"sas": self.eligible}
+            scored = {"sas": self.eligible}
             weights = decay(q.times, q.t, c["half_life_days"])
             out = {"sas": seq}
             for name, m in self.matrices.items():
@@ -152,13 +158,15 @@ class Retriever:
                     continue
                 with timer(ms, name):
                     scores, scans[name] = aggregate(m, q.hist, weights)
+                    scored[name] = len(scores)
                     out[name] = ordered(scores, depth[name], skip)
             with timer(ms, "text"):
                 scores, scans["text"] = self.text.query(q.hist, weights, c["neighbors"])
+                scored["text"] = len(scores)
                 out["text"] = ordered(scores, depth["text"], skip)
             with timer(ms, "category"):
-                out["category"], fallback, scans["category"] = self.category.query(
-                    q.hist, weights, depth["category"], skip
+                out["category"], fallback, scans["category"], scored["category"] = (
+                    self.category.query(q.hist, weights, depth["category"], skip)
                 )
             if controls and "cf" in self.matrices:
                 with timer(ms, "pop"):
@@ -170,6 +178,7 @@ class Retriever:
                 dict(
                     ms=ms,
                     scans=scans,
+                    scored=scored,
                     fallback=fallback,
                     counts={k: len(v) for k, v in out.items()},
                 ),

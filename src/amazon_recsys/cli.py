@@ -33,8 +33,14 @@ def execute(action, root, out, c, synthetic=False):
     if action == "report":
         return render(out)
     out.mkdir(exist_ok=True, parents=True)
-    if synthetic and not (out / "manifest.json").exists():
+    if action == "demo" and not (out / "manifest.json").exists():
         generate(root)
+    if c["content"] not in ("train", "all") or c["ann"] not in ("flat", "hnsw"):
+        raise ValueError("unknown index protocol")
+    if c["rebuild"] and c["rolling"]:
+        raise ValueError("rebuild and rolling are separate protocols")
+    if 0 not in c["grid"] or min(c["grid"]) < 0 or not 0 <= c["max_loss"] <= 1:
+        raise ValueError("invalid validation constraints")
     seed(c)
     src = Path(__file__).parent
     git = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
@@ -98,8 +104,13 @@ def execute(action, root, out, c, synthetic=False):
         dump(out / "popularity_delta.json", {k: baseline[k] - v for k, v in ref.items()})
     if action == "audit":
         return
-    if d.check["timestamp_invalid"] or (
-        c["split"] == "official" and d.check["partition_inversions"]
+    if (
+        (
+            c["split"] == "official"
+            and (d.check["valid_user_anomalies"] or d.check["test_user_anomalies"])
+        )
+        or d.check["timestamp_invalid"]
+        or (c["split"] == "official" and d.check["partition_inversions"])
     ):
         raise ValueError("audit failed")
     models = train(d, c, out)
@@ -183,10 +194,24 @@ def main():
     synthetic = args.action == "demo"
     if not synthetic and not args.data and args.action != "report":
         parser.error("--data is required")
+    if (
+        not synthetic
+        and args.data
+        and args.data.name == "data"
+        and (args.data.parent / "manifest.json").exists()
+    ):
+        if read(args.data.parent / "manifest.json").get("synthetic"):
+            synthetic = True
     if synthetic and c["encoder"] != "hash":
         parser.error("demo uses hash only")
     with threadpool_limits(limits=c["threads"]):
-        execute(args.action, args.out / "data" if synthetic else args.data, args.out, c, synthetic)
+        execute(
+            args.action,
+            args.out / "data" if args.action == "demo" else args.data,
+            args.out,
+            c,
+            synthetic,
+        )
 
 
 if __name__ == "__main__":

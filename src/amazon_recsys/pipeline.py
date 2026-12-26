@@ -44,6 +44,17 @@ def stages(q, index, routes, pool, models, c, lam, mode="coarse100", controls=Fa
     lists = {"fine": list(fine), "final": selected}
     if not controls:
         return lists
+    trace = dict(
+        rough=rough.tolist(),
+        fine_ids=scored.ids.tolist(),
+        din=scored.x[:, -1].tolist(),
+        lambda_scores=scores.tolist(),
+        gains=gains,
+        diagnostics=diag,
+        ms=clock,
+    )
+    if controls == "validation":
+        return lists, trace
 
     def ranked(v):
         return scored.ids[top(scored.ids, v, 20)].tolist()
@@ -55,8 +66,9 @@ def stages(q, index, routes, pool, models, c, lam, mode="coarse100", controls=Fa
         rank2=ranked(scored.x[:, -1]),
         rank3=ranked(predict(models["no_din"], scored)),
         rank4=list(fine)[:20],
-        category_only=greedy(fine, index.meta, lam, beta=0)[0],
-        brand_only=greedy(fine, index.meta, lam, alpha=0)[0],
+        joint_probe=greedy(fine, index.meta, c["probe"])[0],
+        category_only=greedy(fine, index.meta, c["probe"], beta=0)[0],
+        brand_only=greedy(fine, index.meta, c["probe"], alpha=0)[0],
         resort=greedy(fine, index.meta, lam, resort=True)[0],
         mmr=mmr(fine, index.meta),
     )
@@ -64,13 +76,4 @@ def stages(q, index, routes, pool, models, c, lam, mode="coarse100", controls=Fa
         if name != mode:
             alt, *_ = rank_pool(g, rough, models, idx, {}, c)
             lists[name] = list(alt)[:20]
-    trace = dict(
-        rough=rough.tolist(),
-        fine_ids=scored.ids.tolist(),
-        din=scored.x[:, -1].tolist(),
-        lambda_scores=scores.tolist(),
-        gains=gains,
-        diagnostics=diag,
-        ms=clock,
-    )
     return lists, trace

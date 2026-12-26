@@ -100,9 +100,9 @@ def test_ann(d, c, tmp_path, ann):
 
 def test_category(d):
     cat = Categories(d.meta, d.freq, {1: 1, 2: 1, 3: 1})
-    out, fallback, _ = cat.query([], [], 2, {1})
+    out, fallback, _, _ = cat.query([], [], 2, {1})
     assert list(out) == fallback == [2, 3]
-    out, fallback, _ = cat.query([2], [1], 2, set())
+    out, fallback, _, _ = cat.query([2], [1], 2, set())
     assert out[2] > 0 and 2 not in fallback
 
 

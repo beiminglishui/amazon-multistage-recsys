@@ -109,11 +109,19 @@ def global_split(times, cuts=None):
     return np.searchsorted(cuts, times, side="right")
 
 
+def source_file(root, name):
+    paths = [p for p in (root / name, root / (name + ".gz")) if p.is_file()]
+    if len(paths) > 1:
+        raise ValueError("ambiguous input: " + name)
+    return paths[0] if paths else None
+
+
 class Data:
     def __init__(self, root: Path, c: dict, output: Path | None = None):
+        cache = output / "reviews.parquet" if output else None
         tables = []
-        for j, p in enumerate(PARTS):
-            file = next(root.glob(f"{NAME}.{p}.csv*"), None)
+        for j, p in enumerate(() if cache and cache.exists() else PARTS):
+            file = source_file(root, f"{NAME}.{p}.csv")
             if file is None:
                 raise FileNotFoundError(p)
             tab = csv.read_csv(
@@ -132,10 +140,15 @@ class Data:
                 tab = tab.append_column("history", pa.nulls(len(tab), pa.string()))
             tab = tab.select(["user_id", "parent_asin", "timestamp", "rating", "history"])
             tables.append(tab.append_column("part", pa.array(np.full(len(tab), j, np.int8))))
-        table = pa.concat_tables(tables)
-        del tables, tab
-        if output:
-            pq.write_table(table, output / "reviews.parquet", compression="zstd")
+        if tables:
+            table = pa.concat_tables(tables)
+            del tables, tab
+            if cache:
+                tmp = cache.with_suffix(".partial")
+                pq.write_table(table, tmp, compression="zstd")
+                tmp.replace(cache)
+        else:
+            table = pq.ParquetFile(cache).read()
 
         def encode(field, table=table):
             col = table[field]
@@ -179,10 +192,10 @@ class Data:
                 check["test_history_mismatch"] += int(
                     ids != self.i[self.offset[self.u[r]] : r].tolist()
                 )
-        del table, idx
+        del encode, table, idx
         self.meta = [Product()] * self.n
         seen = set()
-        meta = next(root.glob(f"meta_{NAME}.jsonl*"), None)
+        meta = source_file(root, f"meta_{NAME}.jsonl")
         if meta:
             with (gzip.open if meta.suffix == ".gz" else open)(meta, "rt", encoding="utf8") as f:
                 for line in f:
@@ -198,6 +211,8 @@ class Data:
                         seen.add(k)
         check["missing_metadata"] = self.n - 1 - len(seen)
         self.check = check
+        if c["split"] not in ("global", "official"):
+            raise ValueError("unknown protocol")
         if c["split"] == "global":
             self.p = global_split(self.t, c.get("cuts"))
         self.freq = self.count(self.p == 0)

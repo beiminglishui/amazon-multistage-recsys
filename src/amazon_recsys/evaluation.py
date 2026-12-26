@@ -59,16 +59,14 @@ def choose_weights(d, index, c):
 def validate(d, index, c, models, choice, out):
     curves = defaultdict(Counter)
     ranks = []
-    lengths = []
     with gzip.open(out / "validation.jsonl.gz", "wt", encoding="utf8") as log:
         for q, (result, _) in requests(d, np.flatnonzero(d.p == 1), index, c):
             routes = truncate(result, c)
             pool = fuse(routes, choice["weights"], c["rrf_k"])
-            lists, trace = stages(q, index, routes, pool, models, c, 0, controls=True)
+            lists, trace = stages(q, index, routes, pool, models, c, 0, controls="validation")
             scores = dict(zip(trace["fine_ids"], trace["lambda_scores"]))
             fine = {i: scores[i] for i in lists["fine"]}
             ranks.append(position(routes["sas"], q.y))
-            lengths.append(len(q.hist))
             print(json.dumps(dict(rid=q.rid, y=q.y, **trace)), file=log)
             for lam in c["grid"]:
                 ids = greedy(fine, index.meta, lam)[0]
@@ -150,7 +148,15 @@ class Evaluation:
             with timer(ms, "rrf"):
                 pool = fuse(routes, w, c["rrf_k"])
             lists, trace = stages(q, index, routes, pool, models, c, lam, controls=True, clock=ms)
-            for key in ("final", "rank4", "mmr", "category_only", "brand_only", "resort"):
+            for key in (
+                "final",
+                "rank4",
+                "mmr",
+                "category_only",
+                "brand_only",
+                "resort",
+                "joint_probe",
+            ):
                 row = diversity(lists[key], index.meta, self.d.freq)
                 self.diversity[key].update(row)
                 if key in ("final", "rank4"):
@@ -169,7 +175,10 @@ class Evaluation:
                 name: dict(list(v.items())[: c["budget"] // len(ROUTES)])
                 for name, v in routes.items()
             }
-            lists["budget"] = fuse(budget, w, c["rrf_k"])
+            with timer(ms, "budget_fusion"):
+                lists["budget"] = fuse(budget, w, c["rrf_k"])
+            for key in ROUTES:
+                lists["budget_" + key] = list(retrieved[key])[: c["budget"]]
             for name, drop in drops.items():
                 with timer(ms, "refuse_" + name):
                     lists["drop_" + name] = fuse(
@@ -190,7 +199,13 @@ class Evaluation:
                 left, right = routes[x].keys(), routes[y].keys()
                 self.jac[x, y] += len(left & right) / max(1, len(left | right))
             for key in ROUTES:
-                self.totals[key].update(dict(ms=detail["ms"][key], scans=detail["scans"][key]))
+                self.totals[key].update(
+                    dict(
+                        ms=detail["ms"][key],
+                        scans=detail["scans"][key],
+                        scored=detail["scored"][key],
+                    )
+                )
             self.totals["fused"].update(
                 dict(
                     raw=sum(map(len, routes.values())),
@@ -201,7 +216,11 @@ class Evaluation:
             post = lists["final"] + [i for i in lists["fine"] if i not in lists["final"]]
             self.post[a] = position(post, q.y)
             self.totals["budget"].update(
-                dict(raw=sum(map(len, budget.values())), unique=len(set().union(*budget.values())))
+                dict(
+                    raw=sum(map(len, budget.values())),
+                    unique=len(set().union(*budget.values())),
+                    fusion_ms=ms["budget_fusion"],
+                )
             )
             self.totals["category"]["fallback"] += sum(
                 i in routes["category"] for i in detail["fallback"]
