@@ -1,0 +1,6 @@
+{
+ "device":"cuda","amp":true,"threads":6,"batch":128,"chunk":50,"prefix_cap":15000,
+ "dim":64,"length":50,"layers":2,"epochs":5,"item_block":8192,"trees":300,
+ "early_stop":25,"neighbors":300,"swing_cap":100,"encoder":"models/all-MiniLM-L6-v2",
+ "ef_search":400,"M":32,"ef_build":160,"bench":1000,"warmup":50,"bootstrap":1000
+}

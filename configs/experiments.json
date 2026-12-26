@@ -1,0 +1,12 @@
+{
+ "train_content":{"content":"train"},
+ "rebuild":{"rebuild":true},
+ "strict":{"split":"global","content":"train"},
+ "rolling":{"split":"global","rolling":4,"content":"train"},
+ "train_filter":{"filter":"train"},
+ "visible_filter":{"filter":"visible"},
+ "softmax":{"softmax":true},
+ "flat":{"ann":"flat"},
+ "rich":{"fields":["title","description","categories","brand"]},
+ "seed29":{"seed":29},"seed41":{"seed":41}
+}
