@@ -1,15 +1,20 @@
 """Read the three official partitions. Integer IDs preserve parent_asin order; 0 is padding."""
 
 from __future__ import annotations
-from dataclasses import dataclass
-import gzip, json, math
-from pathlib import Path
+
+import gzip
+import json
+import math
 from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.csv as csv
 import pyarrow.parquet as pq
+from pyarrow import csv
+
 from .common import BANDS, ratio
 from .synthetic import NAME
 
@@ -132,7 +137,7 @@ class Data:
         if output:
             pq.write_table(table, output / "reviews.parquet", compression="zstd")
 
-        def encode(field):
+        def encode(field, table=table):
             col = table[field]
             if col.null_count or pc.any(pc.equal(col, "")).as_py():
                 raise ValueError("missing " + field)

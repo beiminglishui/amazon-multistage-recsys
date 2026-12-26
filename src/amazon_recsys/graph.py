@@ -2,8 +2,10 @@
 
 from collections import Counter
 from itertools import combinations
+
 import numpy as np
 from scipy import sparse as sp
+
 from .common import ordered
 
 
@@ -61,7 +63,7 @@ def swing(x: sp.csr_matrix, k: int, smooth=1.0, cap=0, seed=0) -> sp.csr_matrix:
             users = np.sort(rng.choice(users, cap, replace=False))
         if len(users) > 1:
             local = x[users]
-            sets = [set(local.indices[l:r]) for l, r in zip(local.indptr, local.indptr[1:])]
+            sets = [set(local.indices[start:r]) for start, r in zip(local.indptr, local.indptr[1:])]
             if cap:
                 pairs = sp.triu(local @ local.T, k=1, format="coo")
                 it = ((p, q) for p, q, n in zip(pairs.row, pairs.col, pairs.data) if n > 1)

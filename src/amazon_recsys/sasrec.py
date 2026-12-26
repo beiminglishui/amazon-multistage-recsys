@@ -1,10 +1,12 @@
 """Causal next-item prediction with chronological negative pools."""
 
 from __future__ import annotations
+
 import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
+
 from .common import batches
 
 

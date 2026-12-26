@@ -1,7 +1,10 @@
 """Small fixtures for protocol validation, without downloading anything."""
 
-import csv, gzip, json
+import csv
+import gzip
+import json
 from pathlib import Path
+
 import numpy as np
 
 NAME = "Beauty_and_Personal_Care"

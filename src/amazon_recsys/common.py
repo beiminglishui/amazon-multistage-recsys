@@ -1,10 +1,16 @@
 from __future__ import annotations
-import hashlib, json, time, random
-from pathlib import Path
+
+import hashlib
+import json
+import random
+import time
 from contextlib import contextmanager
 from itertools import islice
+from pathlib import Path
+
+import faiss
 import numpy as np
-import torch, faiss
+import torch
 
 ROUTES = ("iuf", "swing", "rp3", "sas", "text", "category")
 BANDS = ("Unseen", "Tail", "Mid", "Head")
